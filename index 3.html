@@ -1,0 +1,78 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>J.A.R.V.I.S.</title>
+<style>
+*{box-sizing:border-box}body{margin:0;height:100dvh;display:flex;flex-direction:column;background:#030910;color:#cdf4ff;font:16px -apple-system,sans-serif;padding:env(safe-area-inset-top) 16px env(safe-area-inset-bottom)}
+h1{font-size:16px;letter-spacing:.5em;text-align:center;color:#3cd7ff;margin:12px 0}
+#core{width:150px;height:150px;margin:0 auto;flex:none;cursor:pointer}
+#core circle{fill:none;stroke:#3cd7ff;transform-origin:75px 75px;animation:s 12s linear infinite}
+#core .a{stroke:#ffb03c;animation-direction:reverse;animation-duration:7s}
+body.busy #core circle{animation-duration:1.5s}body.hear #core{filter:drop-shadow(0 0 14px #ffb03c)}
+@keyframes s{to{transform:rotate(360deg)}}
+#st{text-align:center;color:#ffb03c;font-size:13px;margin:6px;min-height:18px}
+#log{flex:1;overflow:auto}.m{white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid #145070;border-radius:10px;padding:10px;margin:8px 0}.u{margin-left:40px;border-color:#7a5a24}
+form,#bar{display:flex;gap:8px;margin:6px 0}input{flex:1;min-width:0;font-size:16px;background:#071620;color:inherit;border:1px solid #3cd7ff;border-radius:8px;padding:12px}
+button{background:#071620;color:#3cd7ff;border:1px solid #3cd7ff;border-radius:8px;padding:10px 14px;font-size:14px}#bar button{flex:1}
+</style></head><body>
+<h1>J.A.R.V.I.S.</h1>
+<svg id="core" viewBox="0 0 150 150" role="button" aria-label="Talk"><circle cx="75" cy="75" r="68" stroke-width="2" stroke-dasharray="3 8"/><circle class="a" cx="75" cy="75" r="54" stroke-width="4" stroke-dasharray="90 50"/><circle cx="75" cy="75" r="38" stroke-width="7" stroke-dasharray="60 20"/><circle class="a" cx="75" cy="75" r="18" stroke-width="3"/></svg>
+<div id="st">Tap the core to talk, or type</div><div id="log"></div>
+<div id="bar"><button id="co">Connect</button><button id="tv">Test voice</button></div>
+<div id="bar"><button id="hf">Hands-free: off</button><button id="vo">Voice: on</button><button id="cl">Clear</button></div>
+<form id="f"><input id="q" placeholder="Command, sir?" autocomplete="off"><button>Send</button></form>
+<script>
+const MODEL='openai/gpt-6-luna',$=i=>document.getElementById(i);
+const load=k=>{try{return JSON.parse(localStorage.getItem(k))||[]}catch{return[]}};
+const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
+let hist=load('h'),mem=load('mem'),voice=true,free=false,busy=false,rec=null;
+const st=t=>$('st').textContent=t;
+function add(t,u){const d=document.createElement('div');d.className='m'+(u?' u':'');d.textContent=t;$('log').append(d);$('log').scrollTop=1e9}
+hist.forEach(m=>add(m.content,m.role==='user'));
+const fn=(name,description,p)=>({type:'function',function:{name,description,parameters:{type:'object',properties:p?{[p]:{type:'string'}}:{},required:p?[p]:[]}}});
+const tools=[{type:'web_search'},fn('remember','Save a fact the user asks you to remember','fact'),fn('forget_all','Erase saved memory, only if the user asks')];
+function run(n,a){if(n==='remember'){mem.push(a.fact);save('mem',mem);return 'Saved'}if(n==='forget_all'){mem=[];save('mem',mem);return 'Erased'}return 'Unknown tool'}
+const sys=()=>({role:'system',content:'You are J.A.R.V.I.S., a calm, witty British butler AI. Call the user "sir". Be accurate and brief, in plain text without markdown. Use web search for current facts. Never claim an action you did not perform. You cannot control the phone. In an emergency, tell the user to call local emergency services first. Current time: '+new Date().toString()+'. Saved memory: '+(mem.join('; ')||'none')});
+const text=c=>typeof c==='string'?c:Array.isArray(c)?c.map(x=>x.text||'').join(''):'';
+const web=/^https?:$/.test(location.protocol);let loading=null;
+function loadAI(){if(window.puter)return Promise.resolve(true);return loading||(loading=new Promise(done=>{const s=document.createElement('script');
+ const end=ok=>{clearTimeout(t);loading=null;if(!ok)s.remove();done(ok)};const t=setTimeout(()=>end(false),15000);
+ s.src='https://js.puter.com/v2/';s.onload=()=>end(!!window.puter);s.onerror=()=>end(false);document.head.append(s)}))}
+const why=()=>web?'I cannot reach js.puter.com. Open this page in Safari, turn off content blockers and any VPN or Private Relay, or try another network, then tap Connect.':'This copy is opened as a file or preview, so it may not be able to reach the AI. Upload index.html to GitHub Pages and open the https web address in Safari.';
+const signedIn=()=>!window.puter.auth||puter.auth.isSignedIn();
+async function ask(q){
+ if(busy||!q.trim())return;busy=true;document.body.classList.add('busy');add(q,true);st('Thinking…');
+ try{
+  if(!await loadAI())throw new Error(why());
+  if(!signedIn())throw new Error('Tap Connect to sign in to Puter, then send again.');
+  const msgs=[sys(),...hist.slice(-12),{role:'user',content:q}];let r;
+  for(let i=0;i<4;i++){try{r=await puter.ai.chat(msgs,{model:MODEL,tools})}catch(e){if(i)throw e;r=await puter.ai.chat(msgs,{model:MODEL})}const c=r.message&&r.message.tool_calls;if(!c||!c.length)break;
+   msgs.push(r.message);for(const t of c){let o;try{o=run(t.function.name,JSON.parse(t.function.arguments||'{}'))}catch{o='Tool failed'}msgs.push({role:'tool',tool_call_id:t.id,content:o})}}
+  const a=text(r.message&&r.message.content)||'I have no answer, sir.';
+  hist.push({role:'user',content:q},{role:'assistant',content:a});hist=hist.slice(-40);save('h',hist);add(a);st('Ready');say(a);
+ }catch(e){add('Error: '+(e?.message||e?.error?.message||JSON.stringify(e)));st('Something failed');setFree(false);say('Sir, something went wrong. Please read the message on screen.')}
+ busy=false;document.body.classList.remove('busy');
+}
+let talking=null;
+function say(t,force){const S=window.speechSynthesis;if(!S){st('This browser has no speech voice. Open the page in Safari.');return again()}if(!voice&&!force)return again();
+ if(S.speaking||S.pending)S.cancel();S.resume();const u=talking=new SpeechSynthesisUtterance(t.replace(/https?:\/\/\S+/g,''));
+ const v=S.getVoices(),p=v.find(x=>/Daniel/.test(x.name)&&x.lang==='en-GB')||v.find(x=>x.lang==='en-GB');if(p)u.voice=p;u.lang=p?p.lang:'en-GB';u.volume=1;u.onend=again;
+ u.onerror=e=>{if(e.error!=='canceled'&&e.error!=='interrupted')st('Voice error: '+e.error)};S.speak(u)}
+function again(){if(free)setTimeout(listen,400)}
+function listen(){const R=window.SpeechRecognition||window.webkitSpeechRecognition;if(!R)return st('Use the keyboard microphone instead');if(busy||rec)return;
+ window.speechSynthesis&&speechSynthesis.cancel();rec=new R();rec.lang='en-US';let got='';
+ rec.onresult=e=>got=e.results[0][0].transcript;rec.onerror=e=>{st('Mic: '+e.error);setFree(false)};
+ rec.onend=()=>{rec=null;document.body.classList.remove('hear');if(got)ask(got);else{setFree(false)}};
+ document.body.classList.add('hear');st('Listening…');rec.start()}
+function setFree(v){free=v;$('hf').textContent='Hands-free: '+(v?'on':'off')}
+let unlocked=false;function unlock(){const S=window.speechSynthesis;if(!S||unlocked)return;unlocked=true;const u=new SpeechSynthesisUtterance(' ');u.volume=0;S.speak(u)}
+$('core').onclick=()=>{unlock();rec?rec.stop():listen()};
+$('hf').onclick=()=>{unlock();setFree(!free);free?listen():rec&&rec.stop()};
+$('vo').onclick=()=>{voice=!voice;$('vo').textContent='Voice: '+(voice?'on':'off');if(!voice&&window.speechSynthesis)speechSynthesis.cancel()};
+$('cl').onclick=()=>{hist=[];save('h',hist);$('log').textContent=''};
+$('tv').onclick=()=>{unlocked=true;st('Testing voice…');say('At your service, sir.',true)};
+$('co').onclick=async()=>{unlock();if(!window.puter){st('Loading AI…');const ok=await loadAI();if(!ok){add(why());return st('Not connected')}return st('Loaded. Tap Connect once more.')}
+ try{if(!signedIn())await puter.auth.signIn();st('Connected')}catch(e){st('Sign-in failed. Allow pop-ups and try again.')}};
+loadAI().then(ok=>{if(!ok){add(why());st('Not connected')}else if(!signedIn())st('Tap Connect to sign in')});
+$('f').onsubmit=e=>{e.preventDefault();unlock();const q=$('q').value;if(!busy){$('q').value='';ask(q)}};
+</script></body></html>
